@@ -4,6 +4,12 @@
   ansible.builtin.import_tasks: watchdog.yml
   when: netplan_blacklist_e1000e | bool or netplan_enable_nic_watchdog | bool
 
+- name: Include install tasks
+  ansible.builtin.import_tasks: install.yml
+  when:
+    - netplan_enabled | bool
+    - netplan_check_install
+
 # Netplan configuration with optional apply-failure recovery (default-on).
 # When netplan_enable_recovery is true the configure + flush sequence runs
 # inside a block/rescue that restores the 50-cloud-init.yaml backup if
