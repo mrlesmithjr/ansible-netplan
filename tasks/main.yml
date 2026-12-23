@@ -26,6 +26,12 @@
     - netplan_enabled | bool
     - netplan_enable_recovery | bool
   block:
+    - name: Check for an existing cloud-init netplan config
+      ansible.builtin.stat:
+        path: /etc/netplan/50-cloud-init.yaml
+      become: true
+      register: _netplan_cloud_init_config
+
     - name: Backup existing cloud-init netplan config before applying
       ansible.builtin.copy:
         src: /etc/netplan/50-cloud-init.yaml
@@ -33,7 +39,7 @@
         remote_src: true
         mode: "0600"
       become: true
-      failed_when: false
+      when: _netplan_cloud_init_config.stat.exists
 
     - name: Include netplan tasks (recovery path)
       ansible.builtin.import_tasks: netplan.yml
@@ -57,6 +63,9 @@
       ansible.builtin.debug:
         msg: "CRITICAL: Network configuration failed. Attempting rollback to previous configuration."
 
+    # Undo only what this run changed. A config file the role did not
+    # write in this run (unchanged, or netplan_configuration empty) is left
+    # alone: deleting it could remove the host's only working config.
     - name: Restore backup cloud-init netplan config
       ansible.builtin.copy:
         src: /etc/netplan/50-cloud-init.yaml.backup
@@ -65,13 +74,29 @@
         mode: "0600"
       become: true
       failed_when: false
+      when: _netplan_cloud_init_config.stat.exists | default(false)
 
-    - name: Remove failed netplan configuration
+    - name: Restore previous netplan configuration
+      ansible.builtin.copy:
+        src: "{{ _netplan_config_write.backup_file }}"
+        dest: "{{ netplan_config_file }}"
+        remote_src: true
+        mode: "{{ netplan_config_file_mode }}"
+      become: true
+      failed_when: false
+      when:
+        - (_netplan_config_write | default({})) is changed
+        - _netplan_config_write.backup_file is defined
+
+    - name: Remove netplan configuration created by this run
       ansible.builtin.file:
         path: "{{ netplan_config_file }}"
         state: absent
       become: true
       failed_when: false
+      when:
+        - (_netplan_config_write | default({})) is changed
+        - _netplan_config_write.backup_file is not defined
 
     - name: Apply rollback configuration
       ansible.builtin.command: netplan apply
