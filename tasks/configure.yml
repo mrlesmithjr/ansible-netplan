@@ -14,6 +14,7 @@
     backup: true
   become: true
   when: netplan_configuration.network is defined
+  register: _netplan_config_write
   notify: netplan generate config
 
 - name: Set ipv4_forward
